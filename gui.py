@@ -1,4 +1,3 @@
-import os
 import threading
 import tkinter as tk
 from pathlib import Path
@@ -13,23 +12,6 @@ from downloader import download
 from folder_import import import_folder
 from library import add_to_target
 from youtube_search import AlbumInfo, SearchResult, expand_url, is_youtube_url, search
-
-
-def _detect_os_dark_mode() -> bool:
-    """Read Windows registry to detect light vs dark theme. Returns False on
-    non-Windows or on registry errors."""
-    if not IS_WINDOWS:
-        return False
-    try:
-        import winreg
-        key = winreg.OpenKey(
-            winreg.HKEY_CURRENT_USER,
-            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-        )
-        value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
-        return value == 0
-    except OSError:
-        return False
 
 
 def _format_duration(seconds: int) -> str:
@@ -49,9 +31,9 @@ def _shorten_path(p: Path, limit: int = 50) -> str:
     return f"…{s[-(limit - 1):]}"
 
 
-THEME_CYCLE = ("auto", "light", "dark")
-THEME_GLYPHS = {"auto": "🌗", "light": "☀", "dark": "🌙"}
-THEME_LABELS = {"auto": "Auto", "light": "Licht", "dark": "Donker"}
+THEME_CYCLE = ("light", "dark")
+THEME_GLYPHS = {"light": "☀", "dark": "🌙"}
+THEME_LABELS = {"light": "Licht", "dark": "Donker"}
 
 
 class App:
@@ -79,11 +61,7 @@ class App:
     # ----- theme -----------------------------------------------------------------
 
     def _apply_theme(self) -> None:
-        choice = self.settings.theme
-        if choice == "auto":
-            sv_ttk.set_theme("dark" if _detect_os_dark_mode() else "light")
-        else:
-            sv_ttk.set_theme(choice)
+        sv_ttk.set_theme(self.settings.theme)
 
     def _cycle_theme(self) -> None:
         idx = THEME_CYCLE.index(self.settings.theme)

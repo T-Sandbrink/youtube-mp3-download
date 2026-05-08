@@ -14,7 +14,7 @@ from config import (
 
 
 Mode = Literal["watch", "folder"]
-Theme = Literal["auto", "light", "dark"]
+Theme = Literal["light", "dark"]
 
 _lock = Lock()
 
@@ -23,7 +23,7 @@ _lock = Lock()
 class Settings:
     mode: Mode = "folder"
     pc_folder: str = str(DEFAULT_PC_FOLDER)
-    theme: Theme = "auto"
+    theme: Theme = "light"
 
     @property
     def pc_folder_path(self) -> Path:
@@ -56,10 +56,13 @@ def load() -> Settings:
         except (OSError, json.JSONDecodeError):
             return _default()
         defaults = _default()
+        # Migrate older "auto" theme value (no longer supported) → "light"
+        theme_raw = data.get("theme", defaults.theme)
+        theme = theme_raw if theme_raw in ("light", "dark") else "light"
         return Settings(
             mode=data.get("mode", defaults.mode),
             pc_folder=data.get("pc_folder", defaults.pc_folder),
-            theme=data.get("theme", defaults.theme),
+            theme=theme,
         )
 
 
