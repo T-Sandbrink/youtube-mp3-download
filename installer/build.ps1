@@ -14,7 +14,7 @@
 [CmdletBinding()]
 param(
     [string]$PythonExe = "python",
-    [string]$IsccExe = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+    [string]$IsccExe = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
     [switch]$SkipFfmpegDownload
 )
 
@@ -92,7 +92,7 @@ Write-Host "==> ffmpeg bundled into $bundleDir"
 if (-not (Test-Path $IsccExe)) {
     Write-Warning "Inno Setup compiler not found at $IsccExe."
     Write-Warning "Install Inno Setup 6 from https://jrsoftware.org/isdl.php and re-run."
-    Write-Warning "(PyInstaller bundle is already at $bundleDir — you can ship it as a zip if you must.)"
+    Write-Warning "(PyInstaller bundle is already at $bundleDir - you can ship it as a zip if you must.)"
     exit 1
 }
 Write-Host "==> Compiling installer with Inno Setup"

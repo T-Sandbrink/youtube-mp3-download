@@ -154,44 +154,38 @@ class App:
             font=("Segoe UI", 10, "bold"),
         ).pack(anchor=tk.W)
 
-        # Treeview with columns, wrapped in a Card frame for visual grouping
+        # Tree area — grid layout avoids place/pack cascade on resize
         mid = ttk.Frame(self.root, padding=(20, 0))
         mid.pack(fill=tk.BOTH, expand=True)
-
-        try:
-            card = ttk.Frame(mid, style="Card.TFrame", padding=4)
-        except tk.TclError:
-            card = ttk.Frame(mid, padding=4)
-        card.pack(fill=tk.BOTH, expand=True)
+        mid.grid_rowconfigure(0, weight=1)
+        mid.grid_columnconfigure(0, weight=1)
 
         cols = ("idx", "title", "artist", "duration")
         self.tree = ttk.Treeview(
-            card, columns=cols, show="headings", selectmode="browse", height=12
+            mid, columns=cols, show="headings", selectmode="browse", height=12
         )
         self.tree.heading("idx", text="#")
         self.tree.heading("title", text="Titel")
         self.tree.heading("artist", text="Artiest / kanaal")
         self.tree.heading("duration", text="Duur")
         self.tree.column("idx", width=40, anchor=tk.E, stretch=False)
-        self.tree.column("title", width=380, anchor=tk.W)
-        self.tree.column("artist", width=240, anchor=tk.W)
+        self.tree.column("title", minwidth=200, anchor=tk.W, stretch=True)
+        self.tree.column("artist", minwidth=120, anchor=tk.W, stretch=True)
         self.tree.column("duration", width=70, anchor=tk.E, stretch=False)
-        self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        scroll = ttk.Scrollbar(card, orient=tk.VERTICAL, command=self.tree.yview)
-        scroll.pack(side=tk.RIGHT, fill=tk.Y)
-        self.tree.configure(yscrollcommand=scroll.set)
+        self.scroll = ttk.Scrollbar(mid, orient=tk.VERTICAL, command=self.tree.yview)
+        self.tree.configure(yscrollcommand=self.scroll.set)
         self.tree.bind("<<TreeviewSelect>>", self._on_select)
         self.tree.bind("<Double-Button-1>", lambda _e: self.on_download_one())
 
-        # Empty state placeholder over the Treeview
+        # Empty state placeholder (shares mid with tree+scroll via grid toggle)
         self.empty_label = ttk.Label(
-            card,
+            mid,
             text="Type een zoekterm of plak een YouTube link",
             foreground="#888",
             anchor="center",
         )
-        self.empty_label.place(relx=0.5, rely=0.5, anchor="center")
+        self.empty_label.grid(row=0, column=0, sticky="nsew")
 
         # Action buttons
         actions = ttk.Frame(self.root, padding=(20, 12, 20, 4))
@@ -348,11 +342,15 @@ class App:
                 iid=str(i - 1),
                 values=(i, r.title, r.channel or "—", _format_duration(r.duration)),
             )
-        # Toggle empty-state placeholder.
+        # Toggle between empty label (grid only) and tree+scrollbar
         if results:
-            self.empty_label.place_forget()
+            self.empty_label.grid_remove()
+            self.tree.grid(row=0, column=0, sticky="nsew")
+            self.scroll.grid(row=0, column=1, sticky="ns")
         else:
-            self.empty_label.place(relx=0.5, rely=0.5, anchor="center")
+            self.tree.grid_remove()
+            self.scroll.grid_remove()
+            self.empty_label.grid(row=0, column=0, sticky="nsew")
 
     def _selected_index(self) -> int | None:
         sel = self.tree.selection()
@@ -373,7 +371,7 @@ class App:
             return
         self._set_busy(True)
         self.tree.delete(*self.tree.get_children())
-        self.empty_label.place_forget()
+        self.empty_label.grid_remove()
         self.results = []
         self.album = None
         self.header_var.set("")
