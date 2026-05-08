@@ -1,7 +1,7 @@
-"""Smoke test new features: history dedup + folder import with album tag.
+"""Smoke test: history dedup + folder-restructure + add_to_target + settings.
 
-Mocks APPLE_MUSIC_AUTO_IMPORT to a temp dir so the real Apple Music library
-is never touched.
+All file operations are redirected to temp dirs so the real Apple Music
+library is never touched.
 """
 import shutil
 import sys
@@ -10,24 +10,20 @@ from pathlib import Path
 
 import config
 
-# Redirect Apple Music auto-import to a temp dir before importing the modules
-# that read this constant.
+# Redirect persisted state to temp dirs before importing modules that read
+# these constants at import time.
 _TMP_LIB = Path(tempfile.mkdtemp(prefix="ytmp3_fakelib_"))
+_TMP_STATE = Path(tempfile.mkdtemp(prefix="ytmp3_state_"))
 config.APPLE_MUSIC_AUTO_IMPORT = _TMP_LIB
-
-# Also redirect history file to a temp location
-_TMP_HISTORY = Path(tempfile.mkdtemp(prefix="ytmp3_history_"))
-config.HISTORY_FILE = _TMP_HISTORY / "history.json"
-config.APP_STATE_DIR = _TMP_HISTORY
+config.APP_STATE_DIR = _TMP_STATE
+config.HISTORY_FILE = _TMP_STATE / "history.json"
+config.SETTINGS_FILE = _TMP_STATE / "settings.json"
+config.DEFAULT_PC_FOLDER = _TMP_STATE / "pc-music"
 
 import history  # noqa: E402
 import folder_import  # noqa: E402
 import library  # noqa: E402
-
-# library and folder_import import APPLE_MUSIC_AUTO_IMPORT at module load,
-# so patch their references too.
-library.APPLE_MUSIC_AUTO_IMPORT = _TMP_LIB
-folder_import.APPLE_MUSIC_AUTO_IMPORT = _TMP_LIB
+import settings as settings_mod  # noqa: E402
 
 from mutagen.id3 import ID3  # noqa: E402
 
@@ -49,7 +45,19 @@ def main() -> int:
         failures.append("history.is_known() returns True voor onbekende ID")
     print("  OK")
 
-    _step(2, "Download een test-MP3 (we hergebruiken hem voor de folder-import test)")
+    _step(2, "Settings: defaults + load/save round-trip")
+    s = settings_mod.load()
+    print(f"  defaults: mode={s.mode}, pc_folder={s.pc_folder}, theme={s.theme}")
+    s.mode = "folder"
+    s.theme = "dark"
+    settings_mod.save(s)
+    s2 = settings_mod.load()
+    if s2.mode != "folder" or s2.theme != "dark":
+        failures.append(f"settings round-trip failed: {s2}")
+    else:
+        print("  OK (round-trip)")
+
+    _step(3, "Download een test-MP3 (we hergebruiken hem voor de map-test)")
     src_dir = Path(tempfile.mkdtemp(prefix="ytmp3_src_"))
     dl = download(
         "https://www.youtube.com/watch?v=W8r-tXRLazs",
@@ -58,48 +66,62 @@ def main() -> int:
     )
     print(f"  bestand: {dl.mp3_path.name}, artist={dl.artist!r}, title={dl.title!r}")
 
-    _step(3, "Folder-import: bouw tijdelijke mapstructuur")
+    _step(4, "library.add_to_target naar custom folder")
+    custom_dir = Path(tempfile.mkdtemp(prefix="ytmp3_custom_"))
+    src_for_target = src_dir / "for_target.mp3"
+    shutil.copy2(dl.mp3_path, src_for_target)
+    landed = library.add_to_target(src_for_target, dl.artist, dl.title, custom_dir)
+    if not landed.exists() or landed.parent != custom_dir:
+        failures.append(f"add_to_target landed in wrong dir: {landed}")
+    else:
+        print(f"  OK: {landed.name} in {custom_dir}")
+
+    _step(5, "folder_import.import_folder met expliciete target_dir")
     test_root = Path(tempfile.mkdtemp(prefix="ytmp3_testroot_"))
     album_dir = test_root / "Test Album"
     album_dir.mkdir()
-    # File in a subfolder → album tag should be set to "Test Album"
     in_album = album_dir / "01 - Sample Song.mp3"
     shutil.copy2(dl.mp3_path, in_album)
-    # Loose file at root → album tag should NOT be set
     loose = test_root / "Some Loose Song.mp3"
     shutil.copy2(dl.mp3_path, loose)
 
-    _step(4, "Run import_folder")
-    stats = folder_import.import_folder(test_root, progress=lambda m: print(f"   {m}"))
+    target_for_import = Path(tempfile.mkdtemp(prefix="ytmp3_target_"))
+    stats = folder_import.import_folder(
+        test_root, target_for_import, progress=lambda m: print(f"   {m}")
+    )
     print(f"  stats: {stats}")
     if stats.get("imported") != 2:
         failures.append(f"verwacht 2 imports, kreeg {stats.get('imported')}")
     if stats.get("failed"):
         failures.append(f"{stats['failed']} files faalden")
 
-    _step(5, "Check tags op geïmporteerde files in fake-library")
-    library_files = sorted(_TMP_LIB.glob("*.mp3"))
-    print(f"  {len(library_files)} files in fake-library:")
-    for f in library_files:
+    _step(6, "Check tags op herstructureerde files")
+    files = sorted(target_for_import.glob("*.mp3"))
+    has_album_tag = False
+    has_no_album = False
+    for f in files:
         tags = ID3(f)
         album = tags.get("TALB")
-        artist = tags.get("TPE1")
-        title = tags.get("TIT2")
         grp1 = tags.get("GRP1")
-        print(f"   - {f.name}")
-        print(f"       TPE1={artist}  TIT2={title}  TALB={album}  GRP1={grp1}")
+        print(f"   - {f.name}: TALB={album}  GRP1={grp1}")
         if not grp1 or grp1.text[0] != "WatchSync":
             failures.append(f"{f.name}: GRP1 != WatchSync")
-        if "Sample Song" in f.name and (not album or album.text[0] != "Test Album"):
-            failures.append(f"{f.name}: TALB != 'Test Album'")
-        if "Loose" in f.name and album:
-            failures.append(f"{f.name}: TALB zou leeg moeten zijn (loose file)")
+        if album and album.text[0] == "Test Album":
+            has_album_tag = True
+        if album is None:
+            has_no_album = True
+    if not has_album_tag:
+        failures.append("Geen file met TALB='Test Album' gevonden")
+    if not has_no_album:
+        failures.append("Geen file zonder TALB gevonden (loose file)")
 
     # cleanup
     shutil.rmtree(src_dir, ignore_errors=True)
     shutil.rmtree(test_root, ignore_errors=True)
+    shutil.rmtree(custom_dir, ignore_errors=True)
+    shutil.rmtree(target_for_import, ignore_errors=True)
     shutil.rmtree(_TMP_LIB, ignore_errors=True)
-    shutil.rmtree(_TMP_HISTORY, ignore_errors=True)
+    shutil.rmtree(_TMP_STATE, ignore_errors=True)
 
     print()
     if failures:

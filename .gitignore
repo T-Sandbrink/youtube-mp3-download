@@ -22,6 +22,11 @@ Thumbs.db
 build/
 dist/
 
+# Installer build artifacts
+installer/build-venv/
+installer/vendor/*.exe
+installer/output/
+
 # Local state — history lives in %LOCALAPPDATA%, not in the repo,
 # but if anyone copies it here we don't want it tracked.
 history.json

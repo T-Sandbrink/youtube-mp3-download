@@ -1,4 +1,4 @@
-"""Sweep an existing folder of MP3s into Apple Music with WatchSync tags.
+"""Restructure an existing folder of MP3s with album tags + WatchSync grouping.
 
 For each MP3:
   - Album tag set from the parent folder's name (only when MP3 lives in a
@@ -6,8 +6,8 @@ For each MP3:
   - Watch grouping (TIT1/GRP1) set so the smart playlist picks them up.
   - Artist/title filled in from the filename ("Artist - Title.mp3") only when
     those tags are missing, so existing metadata is never overwritten.
-The original file is left in place — a tagged copy is dropped into the Apple
-Music auto-import folder.
+The original file is left in place — a tagged copy is dropped into the
+configured target directory (Apple Music auto-import or PC folder).
 """
 import re
 import shutil
@@ -18,8 +18,8 @@ from typing import Callable
 
 from mutagen.id3 import ID3, ID3NoHeaderError, GRP1, TALB, TIT1, TIT2, TPE1
 
-from config import APPLE_MUSIC_AUTO_IMPORT, WATCH_TAG
-from library import add_to_apple_music
+from config import WATCH_TAG
+from library import add_to_target
 
 
 LEADING_TRACK_RE = re.compile(r"^\s*\d{1,3}[\s._-]+")
@@ -77,26 +77,28 @@ def _process_one(mp3_path: Path, album_from_folder: str | None) -> Path:
 
 def import_folder(
     root: Path,
+    target_dir: Path,
     progress: Callable[[str], None] | None = None,
 ) -> dict:
-    """Recursively import MP3s from `root` into Apple Music with album tags.
+    """Recursively restructure MP3s from `root` and drop tagged copies into
+    `target_dir` (Apple Music auto-import folder or a chosen PC folder).
 
     Returns a stats dict: {imported, skipped, failed}.
     """
     if not root.exists() or not root.is_dir():
         raise ValueError(f"Map bestaat niet: {root}")
 
-    APPLE_MUSIC_AUTO_IMPORT.mkdir(parents=True, exist_ok=True)
-    auto_import_resolved = APPLE_MUSIC_AUTO_IMPORT.resolve()
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target_resolved = target_dir.resolve()
 
     stats = ImportStats()
     mp3_files = sorted(root.rglob("*.mp3"))
     total = len(mp3_files)
 
     for i, mp3_path in enumerate(mp3_files, start=1):
-        # Don't process files already inside the auto-import / Apple Music tree.
+        # Don't re-process files already inside the target tree.
         try:
-            if auto_import_resolved in mp3_path.resolve().parents:
+            if target_resolved in mp3_path.resolve().parents:
                 stats.skipped += 1
                 continue
         except OSError:
@@ -127,7 +129,7 @@ def import_folder(
 
         try:
             tmp_file = _process_one(mp3_path, album_from_folder)
-            add_to_apple_music(tmp_file, artist, title)
+            add_to_target(tmp_file, artist, title, target_dir)
             shutil.rmtree(tmp_file.parent, ignore_errors=True)
             stats.imported += 1
         except Exception:

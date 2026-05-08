@@ -1,4 +1,6 @@
+import os
 import re
+import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,6 +10,24 @@ from mutagen.id3 import ID3, ID3NoHeaderError, TIT1, TIT2, TPE1, GRP1, TALB, TRC
 from yt_dlp import YoutubeDL
 
 from config import MP3_BITRATE, WATCH_TAG
+
+
+def _find_bundled_ffmpeg() -> Path | None:
+    """Look for ffmpeg next to sys.executable (PyInstaller bundle case).
+
+    PyInstaller's onedir layout drops ffmpeg.exe into the same directory as
+    the launcher .exe. Outside of a PyInstaller build this returns None and
+    yt-dlp falls back to PATH lookup as usual.
+    """
+    if not getattr(sys, "frozen", False):
+        return None
+    bundle_dir = Path(sys.executable).parent
+    exe_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    candidate = bundle_dir / exe_name
+    return candidate if candidate.exists() else None
+
+
+_FFMPEG_LOCATION = _find_bundled_ffmpeg()
 
 
 CRUFT_RE = re.compile(
@@ -70,6 +90,7 @@ def download(
     url: str,
     workdir: Path | None = None,
     progress: Callable[[str], None] | None = None,
+    on_pct: Callable[[float | None], None] | None = None,
     album: str | None = None,
     track_number: int | None = None,
     total_tracks: int | None = None,
@@ -83,13 +104,21 @@ def download(
     tmp.mkdir(parents=True, exist_ok=True)
 
     def hook(d: dict) -> None:
-        if not progress:
-            return
-        if d.get("status") == "downloading":
-            pct = d.get("_percent_str", "").strip()
-            progress(f"Downloaden... {pct}")
-        elif d.get("status") == "finished":
-            progress("Converteren naar MP3...")
+        status = d.get("status")
+        if status == "downloading":
+            total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+            done = d.get("downloaded_bytes") or 0
+            pct = (done / total * 100.0) if total else None
+            if on_pct and pct is not None:
+                on_pct(pct)
+            if progress:
+                pct_str = d.get("_percent_str", "").strip()
+                progress(f"Downloaden... {pct_str}")
+        elif status == "finished":
+            if on_pct:
+                on_pct(None)  # signal "indeterminate" phase
+            if progress:
+                progress("Converteren naar MP3...")
 
     opts = {
         "format": "bestaudio/best",
@@ -98,6 +127,7 @@ def download(
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
+        **({"ffmpeg_location": str(_FFMPEG_LOCATION.parent)} if _FFMPEG_LOCATION else {}),
         "postprocessors": [
             {
                 "key": "FFmpegExtractAudio",

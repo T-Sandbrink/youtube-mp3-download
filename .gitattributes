@@ -1,0 +1,14 @@
+* text=auto
+
+# Shell scripts MUST stay LF — CRLF breaks bash on Linux
+*.sh        text eol=lf
+*.bash      text eol=lf
+
+# Python is fine either way but keep LF for portability
+*.py        text eol=lf
+
+# Inno Setup script: keep CRLF (Windows tool)
+*.iss       text eol=crlf
+
+# PowerShell: CRLF preferred on Windows
+*.ps1       text eol=crlf

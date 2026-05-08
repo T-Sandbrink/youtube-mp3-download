@@ -2,8 +2,6 @@ import re
 import shutil
 from pathlib import Path
 
-from config import APPLE_MUSIC_AUTO_IMPORT
-
 
 INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
@@ -14,20 +12,21 @@ def _safe_filename(artist: str, title: str) -> str:
     return cleaned[:240]
 
 
-def add_to_apple_music(mp3_path: Path, artist: str, title: str) -> Path:
-    """Move the MP3 into the Apple Music auto-import folder.
+def add_to_target(mp3_path: Path, artist: str, title: str, target_dir: Path) -> Path:
+    """Move the MP3 into `target_dir`, deduping the filename if needed.
 
-    Apple Music for Windows watches this folder and imports anything dropped in,
-    moving it onward to the actual library tree on its own.
+    Used for both Apple Music auto-import (where the app picks the file up)
+    and a plain "save to folder" mode. Source is assumed to be a temp file
+    that we own; this is a move, not a copy.
     """
-    APPLE_MUSIC_AUTO_IMPORT.mkdir(parents=True, exist_ok=True)
-    target = APPLE_MUSIC_AUTO_IMPORT / _safe_filename(artist, title)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = target_dir / _safe_filename(artist, title)
 
     if target.exists():
         stem = target.stem
         i = 2
         while True:
-            candidate = APPLE_MUSIC_AUTO_IMPORT / f"{stem} ({i}).mp3"
+            candidate = target_dir / f"{stem} ({i}).mp3"
             if not candidate.exists():
                 target = candidate
                 break
