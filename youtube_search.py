@@ -1,8 +1,6 @@
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urlparse
 
-from yt_dlp import YoutubeDL
-
 from config import SEARCH_RESULTS
 
 
@@ -61,6 +59,8 @@ def _result_from_entry(e: dict) -> SearchResult:
 
 
 def search(query: str, limit: int = SEARCH_RESULTS) -> list[SearchResult]:
+    from yt_dlp import YoutubeDL  # lazy: keeps app startup fast
+
     opts = {
         "quiet": True,
         "no_warnings": True,
@@ -80,6 +80,8 @@ def expand_url(url: str) -> tuple[list[SearchResult], AlbumInfo | None]:
     - Single video → 1 result, no album info.
     - Playlist (list= present) → all tracks, album info from playlist title.
     """
+    from yt_dlp import YoutubeDL  # lazy: keeps app startup fast
+
     is_playlist = _has_playlist(url)
     opts = {
         "quiet": True,

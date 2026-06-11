@@ -9,10 +9,11 @@ __pycache__/
 venv/
 env/
 
-# IDE
+# IDE / agent tooling
 .vscode/
 .idea/
 *.swp
+.claude/
 
 # OS
 Thumbs.db

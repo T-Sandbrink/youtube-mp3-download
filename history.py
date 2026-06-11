@@ -24,19 +24,26 @@ def _write(data: dict) -> None:
     tmp.replace(HISTORY_FILE)
 
 
-def is_known(video_id: str) -> bool:
+def _key(video_id: str, kind: str) -> str:
+    # Audio keeps the bare video_id for backwards compatibility with existing
+    # history files; other kinds (e.g. "video") get a namespaced key so the
+    # same video can be fetched once per kind.
+    return video_id if kind == "audio" else f"{kind}:{video_id}"
+
+
+def is_known(video_id: str, kind: str = "audio") -> bool:
     if not video_id:
         return False
     with _lock:
-        return video_id in _read()
+        return _key(video_id, kind) in _read()
 
 
-def mark_done(video_id: str, title: str, artist: str) -> None:
+def mark_done(video_id: str, title: str, artist: str, kind: str = "audio") -> None:
     if not video_id:
         return
     with _lock:
         data = _read()
-        data[video_id] = {
+        data[_key(video_id, kind)] = {
             "title": title,
             "artist": artist,
             "ts": int(time.time()),

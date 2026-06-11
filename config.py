@@ -35,3 +35,4 @@ APPLE_MUSIC_AUTO_IMPORT: Path | None = (
 )
 
 DEFAULT_PC_FOLDER = Path.home() / "Music" / "YouTube Downloads"
+DEFAULT_VIDEO_FOLDER = Path.home() / "Videos" / "YouTube Downloads"

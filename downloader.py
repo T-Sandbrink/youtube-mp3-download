@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Callable
 
 from mutagen.id3 import ID3, ID3NoHeaderError, TIT1, TIT2, TPE1, GRP1, TALB, TRCK
-from yt_dlp import YoutubeDL
 
 from config import MP3_BITRATE, WATCH_TAG
 
@@ -44,6 +43,48 @@ class DownloadResult:
     mp3_path: Path
     artist: str
     title: str
+
+
+@dataclass
+class VideoResult:
+    path: Path
+    title: str
+
+
+def _make_hook(
+    progress: Callable[[str], None] | None,
+    on_pct: Callable[[float | None], None] | None,
+    finish_msg: str,
+):
+    """Build a yt-dlp progress hook shared by audio and video downloads."""
+
+    def hook(d: dict) -> None:
+        status = d.get("status")
+        if status == "downloading":
+            total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+            done = d.get("downloaded_bytes") or 0
+            pct = (done / total * 100.0) if total else None
+            if on_pct and pct is not None:
+                on_pct(pct)
+            if progress:
+                pct_str = d.get("_percent_str", "").strip()
+                progress(f"Downloaden... {pct_str}")
+        elif status == "finished":
+            if on_pct:
+                on_pct(None)  # signal "indeterminate" phase
+            if progress:
+                progress(finish_msg)
+
+    return hook
+
+
+def _video_format(resolution: str) -> str:
+    """Map a resolution choice ('best'|'1080'|'720'|'480') to a yt-dlp format."""
+    if resolution == "best":
+        return "bestvideo+bestaudio/best"
+    return (
+        f"bestvideo[height<={resolution}]+bestaudio/best[height<={resolution}]/best"
+    )
 
 
 def _clean_title(raw: str) -> str:
@@ -100,25 +141,12 @@ def download(
     Returns a DownloadResult pointing at the finished MP3 inside workdir.
     Caller is responsible for moving it to the Apple Music auto-import folder.
     """
+    from yt_dlp import YoutubeDL  # lazy: keeps app startup fast
+
     tmp = workdir or Path(tempfile.mkdtemp(prefix="ytmp3_"))
     tmp.mkdir(parents=True, exist_ok=True)
 
-    def hook(d: dict) -> None:
-        status = d.get("status")
-        if status == "downloading":
-            total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
-            done = d.get("downloaded_bytes") or 0
-            pct = (done / total * 100.0) if total else None
-            if on_pct and pct is not None:
-                on_pct(pct)
-            if progress:
-                pct_str = d.get("_percent_str", "").strip()
-                progress(f"Downloaden... {pct_str}")
-        elif status == "finished":
-            if on_pct:
-                on_pct(None)  # signal "indeterminate" phase
-            if progress:
-                progress("Converteren naar MP3...")
+    hook = _make_hook(progress, on_pct, "Converteren naar MP3...")
 
     opts = {
         "format": "bestaudio/best",
@@ -157,3 +185,75 @@ def download(
                 track_number=track_number, total_tracks=total_tracks)
 
     return DownloadResult(mp3_path=mp3_path, artist=artist, title=title)
+
+
+def probe_max_height(url: str) -> int | None:
+    """Return the highest video height available for `url`, or None if unknown.
+
+    Lightweight metadata-only fetch (no download) used to warn when the chosen
+    resolution isn't actually offered by the source.
+    """
+    from yt_dlp import YoutubeDL  # lazy: keeps app startup fast
+
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "skip_download": True,
+    }
+    with YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(url, download=False)
+
+    if not info:
+        return None
+    heights = [f.get("height") for f in (info.get("formats") or []) if f.get("height")]
+    if info.get("height"):
+        heights.append(info["height"])
+    return max(heights) if heights else None
+
+
+def download_video(
+    url: str,
+    workdir: Path | None = None,
+    resolution: str = "best",
+    progress: Callable[[str], None] | None = None,
+    on_pct: Callable[[float | None], None] | None = None,
+) -> VideoResult:
+    """Download a YouTube URL as an MP4 video at the requested resolution.
+
+    Returns a VideoResult pointing at the finished MP4 inside workdir. Caller is
+    responsible for moving it to the destination folder.
+    """
+    from yt_dlp import YoutubeDL  # lazy: keeps app startup fast
+
+    tmp = workdir or Path(tempfile.mkdtemp(prefix="ytmp4_"))
+    tmp.mkdir(parents=True, exist_ok=True)
+
+    hook = _make_hook(progress, on_pct, "Samenvoegen naar MP4...")
+
+    opts = {
+        "format": _video_format(resolution),
+        "outtmpl": str(tmp / "%(id)s.%(ext)s"),
+        "merge_output_format": "mp4",
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        **({"ffmpeg_location": str(_FFMPEG_LOCATION.parent)} if _FFMPEG_LOCATION else {}),
+        "progress_hooks": [hook],
+    }
+
+    with YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(url, download=True)
+
+    video_id = info["id"]
+    mp4_path = tmp / f"{video_id}.mp4"
+    if not mp4_path.exists():
+        # Some sources won't remux to mp4 (e.g. already-mkv); fall back to whatever
+        # single video file landed in the temp dir.
+        candidates = [p for p in tmp.iterdir() if p.is_file()]
+        if not candidates:
+            raise FileNotFoundError(f"Expected video not found: {mp4_path}")
+        mp4_path = max(candidates, key=lambda p: p.stat().st_size)
+
+    title = info.get("title") or video_id
+    return VideoResult(path=mp4_path, title=title)

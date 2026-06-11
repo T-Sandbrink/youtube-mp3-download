@@ -1,3 +1,6 @@
 yt-dlp>=2024.10.0
 mutagen>=1.47.0
 sv-ttk>=2.6.0
+
+# Dev only (tests)
+pytest>=8.0.0

@@ -8,13 +8,22 @@ from config import (
     APP_STATE_DIR,
     APPLE_MUSIC_AUTO_IMPORT,
     DEFAULT_PC_FOLDER,
+    DEFAULT_VIDEO_FOLDER,
     IS_WINDOWS,
+    SEARCH_RESULTS,
     SETTINGS_FILE,
 )
 
 
 Mode = Literal["watch", "folder"]
 Theme = Literal["light", "dark"]
+Resolution = Literal["best", "2160", "1440", "1080", "720", "480"]
+
+VALID_RESOLUTIONS = ("best", "2160", "1440", "1080", "720", "480")
+
+# Clamp the user-chosen search-result count to a sane range.
+MIN_SEARCH_RESULTS = 1
+MAX_SEARCH_RESULTS = 25
 
 _lock = Lock()
 
@@ -24,10 +33,26 @@ class Settings:
     mode: Mode = "folder"
     pc_folder: str = str(DEFAULT_PC_FOLDER)
     theme: Theme = "light"
+    video_folder: str = str(DEFAULT_VIDEO_FOLDER)
+    video_resolution: Resolution = "best"
+    search_results: int = SEARCH_RESULTS
 
     @property
     def pc_folder_path(self) -> Path:
         return Path(self.pc_folder)
+
+    @property
+    def video_folder_path(self) -> Path:
+        return Path(self.video_folder)
+
+
+def clamp_search_results(value) -> int:
+    """Coerce a stored/user value into [MIN, MAX]; fall back to default on junk."""
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return SEARCH_RESULTS
+    return max(MIN_SEARCH_RESULTS, min(MAX_SEARCH_RESULTS, n))
 
 
 def _default() -> Settings:
@@ -59,10 +84,17 @@ def load() -> Settings:
         # Migrate older "auto" theme value (no longer supported) → "light"
         theme_raw = data.get("theme", defaults.theme)
         theme = theme_raw if theme_raw in ("light", "dark") else "light"
+        res_raw = data.get("video_resolution", defaults.video_resolution)
+        resolution = res_raw if res_raw in VALID_RESOLUTIONS else "best"
         return Settings(
             mode=data.get("mode", defaults.mode),
             pc_folder=data.get("pc_folder", defaults.pc_folder),
             theme=theme,
+            video_folder=data.get("video_folder", defaults.video_folder),
+            video_resolution=resolution,
+            search_results=clamp_search_results(
+                data.get("search_results", defaults.search_results)
+            ),
         )
 
 

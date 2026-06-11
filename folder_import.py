@@ -114,7 +114,8 @@ def import_folder(
                 existing_artist = str(t["TPE1"].text[0])
             if t.get("TIT2"):
                 existing_title = str(t["TIT2"].text[0])
-        except (ID3NoHeaderError, Exception):
+        except Exception:
+            # Best-effort read; on any tag error fall back to the filename parse.
             pass
 
         parsed_artist, parsed_title = _filename_artist_title(mp3_path.stem)
