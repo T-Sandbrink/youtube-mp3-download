@@ -3,7 +3,7 @@
 ; Expects dist\YouTubeWatchSync\ to exist (produced by build.ps1).
 
 #define MyAppName "YouTube Watch Sync"
-#define MyAppVersion "0.2.0"
+#define MyAppVersion "0.4.0"
 #define MyAppPublisher "T-Sandbrink"
 #define MyAppExeName "YouTubeWatchSync.exe"
 
