@@ -10,7 +10,7 @@ import sv_ttk
 
 import history
 import settings as settings_mod
-from config import APPLE_MUSIC_AUTO_IMPORT, IS_WINDOWS
+from config import APPLE_MUSIC_AUTO_IMPORT, IS_WINDOWS, SUPPORTED_COOKIE_BROWSERS
 from downloader import download, download_video, probe_max_height
 from folder_import import import_folder
 from library import add_to_target, add_video_to_target
@@ -169,6 +169,10 @@ class BaseTab(ttk.Frame):
     def _current_target_dir(self) -> Path:
         raise NotImplementedError
 
+    def _cookie_opts(self) -> dict:
+        """yt-dlp cookie options from the (shared) settings; empty when disabled."""
+        return settings_mod.cookie_opts(self.settings)
+
     # ----- thread-safe UI helpers ------------------------------------------------
 
     def _set_status(self, msg: str) -> None:
@@ -190,7 +194,7 @@ class BaseTab(ttk.Frame):
         if res == "best":
             return "best"
         try:
-            max_h = probe_max_height(url)
+            max_h = probe_max_height(url, cookies=self._cookie_opts())
         except Exception:
             return res  # probe failed; just try the requested cap
         if max_h is not None and int(res) > max_h:
@@ -310,7 +314,9 @@ class BaseTab(ttk.Frame):
 
     def _search_worker(self, query: str) -> None:
         try:
-            results = search(query, limit=self.settings.search_results)
+            results = search(
+                query, limit=self.settings.search_results, cookies=self._cookie_opts()
+            )
         except Exception as e:
             self.root.after(0, lambda: messagebox.showerror("Zoekfout", str(e)))
             self.root.after(0, self._set_busy, False)
@@ -331,7 +337,7 @@ class BaseTab(ttk.Frame):
 
     def _expand_worker(self, url: str) -> None:
         try:
-            results, album = expand_url(url)
+            results, album = expand_url(url, cookies=self._cookie_opts())
         except Exception as e:
             self.root.after(0, lambda: messagebox.showerror("Linkfout", str(e)))
             self.root.after(0, self._set_busy, False)
@@ -487,6 +493,7 @@ class MusicTab(BaseTab):
             dl = download(
                 result.url, workdir=workdir, progress=self._set_status, on_pct=self._pct,
                 album=album, track_number=track_number, total_tracks=total_tracks,
+                cookies=self._cookie_opts(),
             )
             self._pct(None)
             self._set_status("Toevoegen aan bestemming...")
@@ -546,6 +553,7 @@ class MusicTab(BaseTab):
                     album=album_title,
                     track_number=i if album_title else None,
                     total_tracks=total if album_title else None,
+                    cookies=self._cookie_opts(),
                 )
                 add_to_target(dl.mp3_path, dl.artist, dl.title, target_dir)
                 history.mark_done(result.video_id, dl.title, dl.artist)
@@ -692,6 +700,7 @@ class VideoTab(BaseTab):
             vid = download_video(
                 result.url, workdir=workdir, resolution=resolution,
                 progress=self._set_status, on_pct=self._pct,
+                cookies=self._cookie_opts(),
             )
             self._pct(None)
             self._set_status("Verplaatsen naar map...")
@@ -748,6 +757,7 @@ class VideoTab(BaseTab):
                 vid = download_video(
                     result.url, workdir=workdir, resolution=resolution,
                     progress=make_progress(i, result.title), on_pct=make_pct(),
+                    cookies=self._cookie_opts(),
                 )
                 add_video_to_target(vid.path, vid.title, target_dir)
                 history.mark_done(result.video_id, vid.title, "", kind="video")
@@ -874,7 +884,10 @@ class LinkTab(BaseTab):
                 return
             target_dir = self._current_target_dir()
             if fmt == "mp3":
-                dl = download(result.url, workdir=workdir, progress=self._set_status, on_pct=self._pct)
+                dl = download(
+                    result.url, workdir=workdir, progress=self._set_status,
+                    on_pct=self._pct, cookies=self._cookie_opts(),
+                )
                 self._pct(None)
                 self._set_status("Toevoegen aan bestemming...")
                 target = add_to_target(dl.mp3_path, dl.artist, dl.title, target_dir)
@@ -889,6 +902,7 @@ class LinkTab(BaseTab):
                 vid = download_video(
                     result.url, workdir=workdir, resolution=resolution,
                     progress=self._set_status, on_pct=self._pct,
+                    cookies=self._cookie_opts(),
                 )
                 self._pct(None)
                 self._set_status("Verplaatsen naar map...")
@@ -949,6 +963,7 @@ class LinkTab(BaseTab):
                     dl = download(
                         result.url, workdir=workdir,
                         progress=make_progress(i, result.title), on_pct=make_pct(),
+                        cookies=self._cookie_opts(),
                     )
                     add_to_target(dl.mp3_path, dl.artist, dl.title, target_dir)
                     history.mark_done(result.video_id, dl.title, dl.artist)
@@ -956,6 +971,7 @@ class LinkTab(BaseTab):
                     vid = download_video(
                         result.url, workdir=workdir, resolution=resolution,
                         progress=make_progress(i, result.title), on_pct=make_pct(),
+                        cookies=self._cookie_opts(),
                     )
                     add_video_to_target(vid.path, vid.title, target_dir)
                     history.mark_done(result.video_id, vid.title, "", kind="video")
@@ -979,6 +995,107 @@ class LinkTab(BaseTab):
             f"Klaar: {ok} gedownload, {skipped} overgeslagen, {len(failed)} mislukt (van {total})."
         )
         self.root.after(0, self._set_busy, False)
+
+
+class CookieDialog(tk.Toplevel):
+    """Modal dialog to configure cookie auth for members-only / age-gated videos.
+
+    Writes the chosen source (none / browser / cookies.txt) straight into the
+    shared Settings instance and persists it, so every tab picks it up live.
+    """
+
+    def __init__(self, app: "App") -> None:
+        super().__init__(app.root)
+        self.app = app
+        self.settings = app.settings
+        self.title("Cookies voor leden-video's")
+        self.resizable(False, False)
+        self.transient(app.root)
+        self.grab_set()
+
+        frm = ttk.Frame(self, padding=20)
+        frm.pack(fill=tk.BOTH, expand=True)
+
+        ttk.Label(
+            frm,
+            text="Voor leden-only of leeftijdsbeperkte video's heeft yt-dlp je\n"
+                 "ingelogde cookies nodig. Kies een bron:",
+            justify=tk.LEFT,
+        ).pack(anchor=tk.W, pady=(0, 12))
+
+        self.source_var = tk.StringVar(value=self.settings.cookie_source)
+        for value, text in (
+            ("none", "Geen — alleen publieke video's"),
+            ("browser", "Uit een browser (automatisch)"),
+            ("file", "Uit een cookies.txt bestand"),
+        ):
+            ttk.Radiobutton(
+                frm, text=text, value=value, variable=self.source_var,
+                command=self._refresh_state,
+            ).pack(anchor=tk.W)
+
+        browser_row = ttk.Frame(frm, padding=(24, 4, 0, 4))
+        browser_row.pack(fill=tk.X)
+        ttk.Label(browser_row, text="Browser:").pack(side=tk.LEFT)
+        self.browser_var = tk.StringVar(value=self.settings.cookie_browser)
+        self.browser_combo = ttk.Combobox(
+            browser_row, textvariable=self.browser_var, state="readonly",
+            values=list(SUPPORTED_COOKIE_BROWSERS), width=12,
+        )
+        self.browser_combo.pack(side=tk.LEFT, padx=(6, 0))
+
+        file_row = ttk.Frame(frm, padding=(24, 4, 0, 4))
+        file_row.pack(fill=tk.X)
+        self.file_var = tk.StringVar(value=self.settings.cookie_file)
+        self.file_entry = ttk.Entry(file_row, textvariable=self.file_var, width=34)
+        self.file_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.file_btn = ttk.Button(file_row, text="Bladeren…", command=self._browse_file)
+        self.file_btn.pack(side=tk.LEFT, padx=(6, 0))
+
+        ttk.Label(
+            frm,
+            text="Tip: log in de browser in en zorg dat je lid bent van het kanaal.",
+            foreground="#888",
+        ).pack(anchor=tk.W, pady=(8, 12))
+
+        btns = ttk.Frame(frm)
+        btns.pack(fill=tk.X)
+        ttk.Button(btns, text="Annuleren", command=self.destroy).pack(side=tk.RIGHT)
+        ttk.Button(
+            btns, text="Opslaan", command=self._save, style="Accent.TButton"
+        ).pack(side=tk.RIGHT, padx=(0, 8))
+
+        self._refresh_state()
+        self.bind("<Escape>", lambda _e: self.destroy())
+
+    def _refresh_state(self) -> None:
+        src = self.source_var.get()
+        self.browser_combo.configure(state="readonly" if src == "browser" else "disabled")
+        file_state = tk.NORMAL if src == "file" else tk.DISABLED
+        self.file_entry.configure(state=file_state)
+        self.file_btn.configure(state=file_state)
+
+    def _browse_file(self) -> None:
+        chosen = filedialog.askopenfilename(
+            title="Kies cookies.txt",
+            filetypes=[("Cookies", "*.txt"), ("Alle bestanden", "*.*")],
+        )
+        if chosen:
+            self.file_var.set(chosen)
+
+    def _save(self) -> None:
+        src = self.source_var.get()
+        if src == "file" and not self.file_var.get().strip():
+            messagebox.showwarning(
+                "Geen bestand", "Kies een cookies.txt bestand of een andere bron.",
+                parent=self,
+            )
+            return
+        self.settings.cookie_source = src
+        self.settings.cookie_browser = self.browser_var.get()
+        self.settings.cookie_file = self.file_var.get().strip()
+        settings_mod.save(self.settings)
+        self.destroy()
 
 
 class App:
@@ -1008,6 +1125,9 @@ class App:
         ttk.Label(title_row, text="YouTube Downloader", font=title_font).pack(side=tk.LEFT)
         self.theme_btn = ttk.Button(title_row, command=self._cycle_theme, width=10)
         self.theme_btn.pack(side=tk.RIGHT)
+        ttk.Button(
+            title_row, text="🍪  Leden / cookies", command=self._open_cookie_dialog
+        ).pack(side=tk.RIGHT, padx=(0, 8))
         self._refresh_theme_button()
 
         ttk.Label(
@@ -1024,6 +1144,9 @@ class App:
         notebook.add(self.music_tab, text="🎵  Muziek (MP3)")
         notebook.add(self.video_tab, text="🎬  Video (MP4)")
         notebook.add(self.link_tab, text="🔗  Link (MP3/MP4)")
+
+    def _open_cookie_dialog(self) -> None:
+        CookieDialog(self)
 
     def _cycle_theme(self) -> None:
         idx = THEME_CYCLE.index(self.settings.theme)

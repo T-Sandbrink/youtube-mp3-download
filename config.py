@@ -6,6 +6,12 @@ WATCH_TAG = "WatchSync"
 SEARCH_RESULTS = 5
 MP3_BITRATE = "192"
 
+# Browsers yt-dlp can pull cookies from (for members-only / age-gated videos).
+# Order = how they're offered in the cookie dialog dropdown.
+SUPPORTED_COOKIE_BROWSERS = (
+    "firefox", "chrome", "edge", "brave", "opera", "chromium", "vivaldi", "safari",
+)
+
 IS_WINDOWS = sys.platform == "win32"
 IS_MACOS = sys.platform == "darwin"
 IS_LINUX = not (IS_WINDOWS or IS_MACOS)

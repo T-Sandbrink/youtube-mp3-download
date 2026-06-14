@@ -135,6 +135,7 @@ def download(
     album: str | None = None,
     track_number: int | None = None,
     total_tracks: int | None = None,
+    cookies: dict | None = None,
 ) -> DownloadResult:
     """Download a YouTube URL as MP3 with embedded album-art and Watch tag.
 
@@ -156,6 +157,7 @@ def download(
         "quiet": True,
         "no_warnings": True,
         **({"ffmpeg_location": str(_FFMPEG_LOCATION.parent)} if _FFMPEG_LOCATION else {}),
+        **(cookies or {}),
         "postprocessors": [
             {
                 "key": "FFmpegExtractAudio",
@@ -187,7 +189,7 @@ def download(
     return DownloadResult(mp3_path=mp3_path, artist=artist, title=title)
 
 
-def probe_max_height(url: str) -> int | None:
+def probe_max_height(url: str, cookies: dict | None = None) -> int | None:
     """Return the highest video height available for `url`, or None if unknown.
 
     Lightweight metadata-only fetch (no download) used to warn when the chosen
@@ -200,6 +202,7 @@ def probe_max_height(url: str) -> int | None:
         "no_warnings": True,
         "noplaylist": True,
         "skip_download": True,
+        **(cookies or {}),
     }
     with YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
@@ -218,6 +221,7 @@ def download_video(
     resolution: str = "best",
     progress: Callable[[str], None] | None = None,
     on_pct: Callable[[float | None], None] | None = None,
+    cookies: dict | None = None,
 ) -> VideoResult:
     """Download a YouTube URL as an MP4 video at the requested resolution.
 
@@ -239,6 +243,7 @@ def download_video(
         "quiet": True,
         "no_warnings": True,
         **({"ffmpeg_location": str(_FFMPEG_LOCATION.parent)} if _FFMPEG_LOCATION else {}),
+        **(cookies or {}),
         "progress_hooks": [hook],
     }
 

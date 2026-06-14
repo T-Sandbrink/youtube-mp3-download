@@ -183,3 +183,25 @@ def test_history_audio_and_video_are_independent(tmp_path, monkeypatch):
 ])
 def test_clamp_search_results(value, expected):
     assert settings_mod.clamp_search_results(value) == expected
+
+
+# ----- settings.cookie_opts -------------------------------------------------
+
+def test_cookie_opts_none_is_empty():
+    s = settings_mod.Settings(cookie_source="none")
+    assert settings_mod.cookie_opts(s) == {}
+
+
+def test_cookie_opts_browser():
+    s = settings_mod.Settings(cookie_source="browser", cookie_browser="chrome")
+    assert settings_mod.cookie_opts(s) == {"cookiesfrombrowser": ("chrome",)}
+
+
+def test_cookie_opts_file():
+    s = settings_mod.Settings(cookie_source="file", cookie_file="C:/cookies.txt")
+    assert settings_mod.cookie_opts(s) == {"cookiefile": "C:/cookies.txt"}
+
+
+def test_cookie_opts_file_empty_path_disabled():
+    s = settings_mod.Settings(cookie_source="file", cookie_file="")
+    assert settings_mod.cookie_opts(s) == {}

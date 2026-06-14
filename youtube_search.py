@@ -58,7 +58,9 @@ def _result_from_entry(e: dict) -> SearchResult:
     )
 
 
-def search(query: str, limit: int = SEARCH_RESULTS) -> list[SearchResult]:
+def search(
+    query: str, limit: int = SEARCH_RESULTS, cookies: dict | None = None
+) -> list[SearchResult]:
     from yt_dlp import YoutubeDL  # lazy: keeps app startup fast
 
     opts = {
@@ -66,6 +68,7 @@ def search(query: str, limit: int = SEARCH_RESULTS) -> list[SearchResult]:
         "no_warnings": True,
         "extract_flat": True,
         "skip_download": True,
+        **(cookies or {}),
     }
     with YoutubeDL(opts) as ydl:
         info = ydl.extract_info(f"ytsearch{limit}:{query}", download=False)
@@ -74,7 +77,9 @@ def search(query: str, limit: int = SEARCH_RESULTS) -> list[SearchResult]:
     return [_result_from_entry(e) for e in entries if e]
 
 
-def expand_url(url: str) -> tuple[list[SearchResult], AlbumInfo | None]:
+def expand_url(
+    url: str, cookies: dict | None = None
+) -> tuple[list[SearchResult], AlbumInfo | None]:
     """Resolve a YouTube URL.
 
     - Single video → 1 result, no album info.
@@ -89,6 +94,7 @@ def expand_url(url: str) -> tuple[list[SearchResult], AlbumInfo | None]:
         "extract_flat": True,
         "skip_download": True,
         "noplaylist": not is_playlist,
+        **(cookies or {}),
     }
     with YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
