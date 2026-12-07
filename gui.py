@@ -1,5 +1,8 @@
+import os
 import queue
 import shutil
+import subprocess
+import sys
 import tempfile
 import threading
 import tkinter as tk
@@ -399,6 +402,29 @@ class MusicTab(BaseTab):
             actions, text="📁  Map herstructureren…", command=self.on_restructure_folder
         )
         self.import_btn.pack(side=tk.LEFT, padx=(8, 0))
+        ttk.Button(
+            actions, text="📱  Naar iPhone…", command=self.on_transfer_help
+        ).pack(side=tk.LEFT, padx=(8, 0))
+
+    def on_transfer_help(self) -> None:
+        folder = self._current_target_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        if IS_WINDOWS:
+            os.startfile(folder)  # noqa: S606
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(folder)])
+        messagebox.showinfo(
+            "Naar iPhone / Apple Music",
+            "De map met je MP3's is geopend.\n\n"
+            "Apple laat alleen Apple Music of iTunes (Windows/Mac) nummers in de "
+            "Muziek-app zetten. Op Linux kan dat niet rechtstreeks.\n\n"
+            "1. Kopieer de MP3's naar een Windows-pc of Mac.\n"
+            "2. Apple Music/iTunes: Bestand > Toevoegen aan bibliotheek.\n"
+            "3. Sluit de iPhone aan, kies Muziek en zet Muziek synchroniseren aan.\n"
+            "4. Klik op Pas toe / Synchroniseer.\n\n"
+            "Voor de Apple Watch: zet de nummers in een afspeellijst en "
+            "synchroniseer die.",
+        )
 
     def _set_extra_busy(self, busy: bool) -> None:
         self.import_btn.configure(state=tk.DISABLED if busy else tk.NORMAL)
